@@ -20,6 +20,7 @@ from transformers import (
     SchedulerType,
 )
 
+import re
 import numpy as np
 from termcolor import colored
 import json
@@ -221,6 +222,8 @@ def parse_args():
     parser.add_argument(
         "--filter_top_p_prior", type=float, default=1.0, help="",
     )
+    parser.add_argument("--log_wandb", action='store_true')
+    parser.add_argument("--wandb_tags", nargs='*')
     parser.add_argument("--big_model_inference", type=str, default="no")
     args = parser.parse_args()
 
@@ -230,7 +233,14 @@ def parse_args():
 def main():
     args = parse_args()
 
-    accelerator = Accelerator(kwargs_handlers=[InitProcessGroupKwargs(timeout=datetime.timedelta(seconds=259200))])
+    accelerator = Accelerator(kwargs_handlers=[InitProcessGroupKwargs(timeout=datetime.timedelta(seconds=259200))],
+                              log_with="wandb")
+    accelerator.init_trackers(
+        project_name="grounded-decoding", 
+        config=vars(args),
+        init_kwargs={"wandb": {"entity": "ameyag416", "tags": args.wandb_tags}}
+    )
+
     logging.basicConfig(
         format="%(asctime)s - %(levelname)s - %(name)s - %(message)s",
         datefmt="%m/%d/%Y %H:%M:%S",
@@ -520,6 +530,9 @@ def main():
                             export_dict['assigned_model'] = args.model_name_or_path
                             export_dict['output_index'] = len(export_list)
                             export_dict['input_index'] = _fd['input_index']
+                            if _fd['assigned_process'] == 0 and 'topic' in _fd:
+                                export_dict['topic'] = _fd['topic']
+                                export_dict['output'] = sampled_sequences[_i]
                             export_list.append(export_dict)
                     else:
                         for _i in range(args.per_device_eval_batch_size):
@@ -534,6 +547,8 @@ def main():
                 for export in export_list:
                     f_out.write(json.dumps(export))
                     f_out.write("\n")
+    
+    accelerator.end_training()
 
 
 if __name__ == "__main__":

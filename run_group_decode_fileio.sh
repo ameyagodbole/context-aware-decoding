@@ -1,7 +1,7 @@
 #!/usr/bin/bash
 # trap "kill 0" EXIT
 
-hf_cache="/private/home/xhan77/.cache/huggingface" # CHANGE THIS TO YOUR OWN CACHE PATH
+hf_cache="/home/ameya/.cache/huggingface" # CHANGE THIS TO YOUR OWN CACHE PATH
 
 numgpu=2 # should match the number of processes in the input jsonl file, default to 2 for context-aware decoding
 available_port=$(python -c 'import socket; s=socket.socket(); s.bind(("", 0)); print(s.getsockname()[1]); s.close()')
@@ -14,6 +14,7 @@ global_max_seq_len=$4 # should be consistent with (<=) the specified models' max
 decode_truncate_len=$5 # effective gen len is global_max_seq_len - decode_truncate_len
 decode_depth=$6
 projection_top_p=$7
+run_tags=$8
 
 ################ START ################
 
@@ -31,4 +32,5 @@ CUDA_VISIBLE_DEVICES=${multi_device_cuda} HF_HOME=${hf_cache} accelerate launch 
     --decode_truncate_len ${decode_truncate_len} \
     --decode_depth ${decode_depth} \
     --train_mode decode \
-    --projection_top_p ${projection_top_p} 
+    --projection_top_p ${projection_top_p} \
+    --log_wandb --wandb_tags ${run_tags}

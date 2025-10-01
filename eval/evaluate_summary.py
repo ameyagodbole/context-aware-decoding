@@ -9,15 +9,19 @@ import json
 from collections import defaultdict
 import os
 import evaluate
-from ipdb import set_trace as bp
+# from ipdb import set_trace as bp
 import torch
 from transformers import AutoTokenizer, AutoModelForSequenceClassification
 from datasets import load_dataset
+from src.eval_utils import compute_minicheck_score
+from tqdm import tqdm
 
 # evaluate fackKB: Put your huggingface access tokens
-access_token = 
+# access_token = 
 tokenizer = AutoTokenizer.from_pretrained("roberta-base", padding="max_length", truncation=True)
-factkb = AutoModelForSequenceClassification.from_pretrained("bunsenfeng/FactKB", num_labels = 2, use_auth_token=access_token)
+factkb = AutoModelForSequenceClassification.from_pretrained("bunsenfeng/FactKB", num_labels = 2
+                                                            # , use_auth_token=access_token
+                                                            )
 
 def evaluate_qa(index2ex, eval_file):
     print(eval_file)
@@ -33,7 +37,7 @@ def evaluate_qa(index2ex, eval_file):
     cov_em_all = []
     category2em = defaultdict(list)
     id2ex_output = {}
-    for i, output in enumerate(output_data):
+    for i, output in tqdm(enumerate(output_data), total=len(output_data)):
         index = output["input_index"]
         pred = output["string"][0]
         gold = index2ex[index]["gold_answers"] 
@@ -60,18 +64,45 @@ def evaluate_qa(index2ex, eval_file):
         id2ex_output[i] = output_dict
 
     print("fact_score: ", statistics.mean(all_fact_score))
-    # print(statistics.mean(cov_em_all))
-    rouge = evaluate.load('rouge')
-    results = rouge.compute(predictions=all_pred, references=all_gold)
-    print("rouge results: ", results)
+    
+    minicheck_metric = {}
+    for minicheck_modelnm in ['roberta-large', 'deberta-v3-large', 'flan-t5-large']:
+        # output[1] is log which is ignored for now
+        _mini_ais, _ = compute_minicheck_score(predictions=all_pred, articles=all_doc,
+                                               scorer_nm=minicheck_modelnm, use_cuda=True)
+        minicheck_metric[minicheck_modelnm] = _mini_ais
+
+    if len(all_gold) > 0:
+        rouge = evaluate.load('rouge')
+        rouge_results = rouge.compute(predictions=all_pred, references=all_gold)
+        print("rouge results: ", rouge_results)
+    else:
+        rouge_results = {}
 
     bertscore = evaluate.load("bertscore")
     results = bertscore.compute(predictions=all_pred, references=all_doc, lang="en")
+    bertscore_results = {}
     # print("bertscore: ", results)
     print("bertscore: ")
     for k, v in results.items():
         if k in ["precision", "recall", "f1"]:
             print(f"{k}: {statistics.mean(v)}")
+            bertscore_results[k] = statistics.mean(v)
+    
+    results = bertscore.compute(predictions=all_pred, references=all_doc, model_type="microsoft/deberta-xlarge-mnli", lang="en")
+    deberta_results = {}
+    print("debertascore: ")
+    for k, v in results.items():
+        if k in ["precision", "recall", "f1"]:
+            print(f"{k}: {statistics.mean(v)}")
+            deberta_results[k] = statistics.mean(v)
+
+    pred_metrics = {'factkb': {'factkb': statistics.mean(all_fact_score)},
+                    'minicheck': minicheck_metric,
+                    'rouge': rouge_results,
+                    'bertscore.default': bertscore_results,
+                    'bertscore': deberta_results}
+    print(pred_metrics)
     return id2ex_output
 
 # read data
